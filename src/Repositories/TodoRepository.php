@@ -9,8 +9,10 @@ use PDO;
 /** Semua query SQL untuk tabel todos (prepared statement). */
 final class TodoRepository
 {
-    private const COLUMNS = 'id, owner_id, title, description, due_date, notification_time,
-                             image_path, is_completed, visibility, created_at, updated_at';
+    private const COLUMNS = 't.id, t.owner_id, t.title, t.description, t.due_date,
+                         t.notification_time, t.image_path, t.is_completed,
+                         t.visibility, t.created_at, t.updated_at,
+                         u.name AS owner_name';
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -21,47 +23,62 @@ final class TodoRepository
      * @return list<array<string,mixed>>
      */
     public function listByOwner(int $ownerId, array $filters = []): array
-    {
-        $where  = ['owner_id = :owner_id'];
-        $params = ['owner_id' => $ownerId];
+{
+    $where = [];
+    $params = ['owner_id' => $ownerId];
 
-        if (isset($filters['visibility'])) {
-            $where[] = 'visibility = :visibility';
-            $params['visibility'] = $filters['visibility'];
-        }
-
-        if (isset($filters['completed'])) {
-            $where[] = 'is_completed = :completed';
-            $params['completed'] = $filters['completed'] ? 1 : 0;
-        }
-
-        if (isset($filters['q']) && $filters['q'] !== '') {
-            // Placeholder tidak boleh dipakai dua kali (EMULATE_PREPARES = false)
-            $where[] = '(title LIKE :q_title OR description LIKE :q_desc)';
-            $like = '%' . addcslashes($filters['q'], '%_\\') . '%';
-            $params['q_title'] = $like;
-            $params['q_desc']  = $like;
-        }
-
-        $stmt = $this->pdo->prepare(
-            'SELECT ' . self::COLUMNS . ' FROM todos WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY created_at DESC, id DESC'
-        );
-        $stmt->execute($params);
-
-        return array_map([self::class, 'cast'], $stmt->fetchAll());
+    if (($filters['visibility'] ?? null) === 'personal') {
+        $where[] = "t.owner_id = :owner_id AND t.visibility = 'personal'";
+    } elseif (($filters['visibility'] ?? null) === 'shared') {
+        $where[] = "t.visibility = 'shared'";
+    } else {
+        $where[] = "(
+            t.visibility = 'shared'
+            OR (t.owner_id = :owner_id AND t.visibility = 'personal')
+        )";
     }
+
+    if (isset($filters['completed'])) {
+        $where[] = 't.is_completed = :completed';
+        $params['completed'] = $filters['completed'] ? 1 : 0;
+    }
+
+    if (isset($filters['q']) && $filters['q'] !== '') {
+        $where[] = '(t.title LIKE :q_title OR t.description LIKE :q_desc)';
+
+        $like = '%' . addcslashes($filters['q'], '%_\\') . '%';
+        $params['q_title'] = $like;
+        $params['q_desc'] = $like;
+    }
+
+    $sql = 'SELECT ' . self::COLUMNS . '
+            FROM todos t
+            JOIN users u ON u.id = t.owner_id
+            WHERE ' . implode(' AND ', $where) . '
+            ORDER BY t.created_at DESC, t.id DESC';
+
+    $stmt = $this->pdo->prepare($sql);
+    $stmt->execute($params);
+
+    return array_map([self::class, 'cast'], $stmt->fetchAll());
+}
 
     /** @return array<string,mixed>|null */
     public function find(int $id): ?array
-    {
-        $stmt = $this->pdo->prepare('SELECT ' . self::COLUMNS . ' FROM todos WHERE id = :id');
-        $stmt->execute(['id' => $id]);
+{
+    $stmt = $this->pdo->prepare(
+        'SELECT ' . self::COLUMNS . '
+         FROM todos t
+         JOIN users u ON u.id = t.owner_id
+         WHERE t.id = :id'
+    );
 
-        $row = $stmt->fetch();
+    $stmt->execute(['id' => $id]);
 
-        return $row ? self::cast($row) : null;
-    }
+    $row = $stmt->fetch();
+
+    return $row ? self::cast($row) : null;
+}
 
     /** @param array<string,mixed> $row @return array<string,mixed> */
     private static function cast(array $row): array
@@ -95,10 +112,7 @@ final class TodoRepository
         return (int) $this->pdo->lastInsertId();
     }
 
-    /**
-     * Update hanya kolom yang ada di $data (nama kolom berasal dari whitelist
-     * validator, bukan dari input user).
-     *
+    /*
      * @param array<string,mixed> $data
      */
     public function update(int $id, array $data): void

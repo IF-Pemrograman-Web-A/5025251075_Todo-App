@@ -24,6 +24,7 @@ const todoImagePreview = document.getElementById("todo-image-preview");
 const cameraStatus = document.getElementById("camera-status");
 
 let list_tgs = [];
+let currentUserId = null;
 let camera_stream = null;
 let gambar_tgs = "";
 let serviceWorkerRegistration = null;
@@ -42,17 +43,14 @@ function setToken(token) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // localStorage tidak tersedia: sesi hanya bertahan sampai halaman ditutup
-  }
+  } catch {}
 }
 
 /**
  * Wrapper fetch untuk REST API.
  *   apiRequest("todos")                                  -> GET /api/todos
  *   apiRequest("todos/5", { method: "PATCH", body })     -> PATCH /api/todos/5
- * Otomatis mengirim Authorization: Bearer <token>, menangani 204 (tanpa body),
- * dan kembali ke layar login saat server membalas 401.
+ * Otomatis mengirim Authorization: Bearer <token>, menangani 204 (tanpa body)
  */
 async function apiRequest(path, options = {}, { auth = true } = {}) {
   const token = getToken();
@@ -67,7 +65,6 @@ async function apiRequest(path, options = {}, { auth = true } = {}) {
       },
     });
 
-    // 204 No Content (DELETE berhasil): memang tidak ada body
     if (response.status === 204) return null;
 
     const result = await response.json().catch(() => ({}));
@@ -75,6 +72,7 @@ async function apiRequest(path, options = {}, { auth = true } = {}) {
     if (!response.ok || result.success === false) {
       if (response.status === 401 && auth) {
         setToken(null);
+        currentUserId = null;
         tampilkan_app(false);
       }
 
@@ -86,7 +84,7 @@ async function apiRequest(path, options = {}, { auth = true } = {}) {
 
     return result;
   } catch (error) {
-    if (error.status) throw error; // error dari server, teruskan apa adanya
+    if (error.status) throw error;
 
     if (!navigator.onLine || error instanceof TypeError) {
       throw new Error(
@@ -101,6 +99,8 @@ async function apiRequest(path, options = {}, { auth = true } = {}) {
 function normalizeTodo(todo) {
   return {
     id: Number(todo.id),
+    ownerId: Number(todo.owner_id),
+    ownerName: todo.owner_name || "Pengguna",
     title: todo.title || "",
     description: todo.description || "",
     date: todo.due_date || "",
@@ -168,11 +168,13 @@ function render_tgs(kunci = "") {
   filtered.forEach((todo) => {
     const li = document.createElement("li");
     li.className = "todo-item";
-
+    const isOwner =
+      currentUserId !== null && Number(todo.ownerId) === Number(currentUserId);
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "todo-checkbox";
     checkbox.checked = todo.completed;
+    checkbox.disabled = !isOwner;
     checkbox.setAttribute("aria-label", `Tandai ${todo.title} selesai`);
 
     checkbox.addEventListener("change", async () => {
@@ -210,6 +212,13 @@ function render_tgs(kunci = "") {
 
     content.append(title, date, categoryLabel);
 
+    if (todo.visibility === "shared") {
+      const ownerLabel = document.createElement("span");
+      ownerLabel.className = "todo-owner";
+      ownerLabel.textContent = `Dibagikan oleh: ${todo.ownerName}`;
+      content.appendChild(ownerLabel);
+    }
+
     if (todo.description) {
       const description = document.createElement("span");
       description.className = "todo-description";
@@ -232,25 +241,31 @@ function render_tgs(kunci = "") {
       content.appendChild(img);
     }
 
-    const actions = document.createElement("div");
-    actions.className = "action-btns";
+    if (isOwner) {
+      const actions = document.createElement("div");
+      actions.className = "action-btns";
 
-    const editButton = document.createElement("button");
-    editButton.type = "button";
-    editButton.className = "btn-edit";
-    editButton.textContent = "Edit";
-    editButton.setAttribute("aria-label", `Edit ${todo.title}`);
-    editButton.addEventListener("click", () => edit_dt(todo.id));
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "btn-edit";
+      editButton.textContent = "Edit";
+      editButton.addEventListener("click", () => edit_dt(todo.id));
 
-    const deleteButton = document.createElement("button");
-    deleteButton.type = "button";
-    deleteButton.className = "btn-delete";
-    deleteButton.textContent = "Delete";
-    deleteButton.setAttribute("aria-label", `Hapus ${todo.title}`);
-    deleteButton.addEventListener("click", () => hpsData(todo.id));
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "btn-delete";
+      deleteButton.textContent = "Delete";
+      deleteButton.addEventListener("click", () => hpsData(todo.id));
 
-    actions.append(editButton, deleteButton);
-    li.append(checkbox, content, actions);
+      actions.append(editButton, deleteButton);
+      li.append(checkbox, content, actions);
+    } else {
+      checkbox.disabled = true;
+      checkbox.title = "Hanya pemilik yang dapat mengubah status tugas";
+
+      li.classList.add("todo-readonly");
+      li.append(checkbox, content);
+    }
     ul_tgs.appendChild(li);
   });
 
@@ -356,7 +371,8 @@ frmTugas.addEventListener("submit", async (event) => {
     const detail = Object.values(error.errors || {}).join(" ");
 
     cameraStatus.textContent = `Gagal menyimpan todo: ${error.message}`;
-    if (error.status !== 401) alert(detail ? `${error.message} ${detail}` : error.message);
+    if (error.status !== 401)
+      alert(detail ? `${error.message} ${detail}` : error.message);
   } finally {
     submitButton.disabled = false;
   }
@@ -522,7 +538,6 @@ async function jadwalkan_notifikasi(todo) {
 
   if (!("Notification" in window)) return;
 
-  // Service Worker akan mencoba menampilkan notifikasi pada waktu yang ditentukan.
   if (!serviceWorkerRegistration) return;
 
   if (Notification.permission !== "granted") return;
@@ -595,6 +610,7 @@ loginForm.addEventListener("submit", async (event) => {
     );
 
     setToken(result.data.token);
+    currentUserId = Number(result.data.user.id);
     loginForm.reset();
     loginStatus.textContent = "";
 
@@ -609,6 +625,7 @@ loginForm.addEventListener("submit", async (event) => {
 
 logoutBtn.addEventListener("click", () => {
   setToken(null);
+  currentUserId = null;
   tampilkan_app(false);
 });
 
@@ -617,9 +634,19 @@ async function mulai_app() {
   await daftar_service_worker();
 
   if (getToken()) {
-    tampilkan_app(true);
-    await muat_todos();
+    try {
+      const result = await apiRequest("auth/me");
+      currentUserId = Number(result.data.id);
+
+      tampilkan_app(true);
+      await muat_todos();
+    } catch (error) {
+      currentUserId = null;
+      setToken(null);
+      tampilkan_app(false);
+    }
   } else {
+    currentUserId = null;
     tampilkan_app(false);
   }
 }

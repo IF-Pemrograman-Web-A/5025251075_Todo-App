@@ -445,6 +445,21 @@ main {
   font-weight: 700;
 }
 
+.todo-owner {
+  display: inline-block;
+  font-size: 0.85rem;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+.todo-readonly {
+  opacity: 0.9;
+}
+
+.todo-readonly .todo-checkbox {
+  cursor: not-allowed;
+}
+
 /* ========================================
    7. TODO FORM
 ======================================== */

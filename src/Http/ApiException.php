@@ -6,7 +6,7 @@ namespace App\Http;
 
 /**
  * Exception yang langsung diterjemahkan menjadi response error JSON
- * (status code + pesan + detail error per-field bila ada).
+ * (status code + pesan + detail error per-field bila ada)
  */
 final class ApiException extends \RuntimeException
 {

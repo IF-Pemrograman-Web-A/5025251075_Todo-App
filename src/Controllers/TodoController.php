@@ -119,7 +119,7 @@ final class TodoController
         Response::noContent();
     }
 
-    /** @return array<string,mixed> 400 bila id bukan angka positif, 404 bila tidak ada */
+    /** @return array<string,mixed> */
     private function findOrFail(string $rawId): array
     {
         $id = filter_var($rawId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -137,7 +137,6 @@ final class TodoController
         return $todo;
     }
 
-    /** Sama seperti findOrFail, tetapi 403 bila todo milik user lain. */
     private function findOwnedOrFail(string $rawId, array $user): array
     {
         $todo = $this->findOrFail($rawId);
