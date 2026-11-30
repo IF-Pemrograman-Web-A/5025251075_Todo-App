@@ -75,7 +75,6 @@ final class AuthController
 
         $user = $this->users->findByEmail($email);
 
-        // Pesan sengaja sama untuk email salah / password salah (tidak membocorkan akun)
         if (!$user || !password_verify($password, $user['password_hash'])) {
             throw new ApiException(
                 401,

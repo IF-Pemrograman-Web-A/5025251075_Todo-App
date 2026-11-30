@@ -323,6 +323,7 @@ frmTugas.addEventListener("submit", async (event) => {
 
   const title = document.getElementById("todo-title").value.trim();
   const description = document.getElementById("todo-description").value.trim();
+
   const dueDate = document.getElementById("todo-due").value;
   const notificationInput = document.getElementById("todo-notification").value;
   const visibility = visibilityInput.value;

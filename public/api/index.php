@@ -26,7 +26,7 @@ header('X-Content-Type-Options: nosniff');
 // Error PHP jangan bocor ke client; cukup masuk log
 ini_set('display_errors', '0');
 
-require_once __DIR__ . '/../../config/database.php'; // menyediakan $pdo + memuat .env
+require_once __DIR__ . '/../../config/database.php'; 
 
 try {
     $request = Request::capture();
